@@ -123,11 +123,15 @@ class Players:
             print(f"{cmd} failed: {error.message}", flush=True)
 
 
-def format_time(seconds):
+def format_time(seconds, length=0):
+    """The time, with as many digits as the track length: 0:01:23 of 1:02:03."""
     seconds = int(seconds)
-    if seconds >= 3600:
-        return f"{seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02}"
-    return f"{seconds // 60}:{seconds % 60:02}"
+    longest = max(seconds, int(length))
+    if longest >= 3600:
+        hours = f"{seconds // 3600:0{len(str(longest // 3600))}}"
+        return f"{hours}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+    minutes = f"{seconds // 60:0{len(str(longest // 60))}}"
+    return f"{minutes}:{seconds % 60:02}"
 
 
 def texts(track):
@@ -137,7 +141,7 @@ def texts(track):
         "artist": track["artist"],
         "album": track["album"],
         "player": track["player"],
-        "pos": format_time(track["pos"]),
+        "pos": format_time(track["pos"], track["len"]),
         "len": format_time(track["len"]) if track["len"] else "",
         "state": "" if track["status"] == "playing" else "paused",
         "pause": track["status"] != "playing",  # a symbol, so on or off
