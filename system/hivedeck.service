@@ -1,0 +1,14 @@
+[Unit]
+Description=HiveDeck desk controller daemon
+# Run only while logged in to the desktop
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+# System Python, because the Playerctl bindings come from Fedora packages
+ExecStart=/usr/bin/python3 %h/PycharmProjects/HiveDeck/daemon/hivedeck.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

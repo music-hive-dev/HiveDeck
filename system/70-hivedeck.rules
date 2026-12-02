@@ -1,0 +1,3 @@
+# HiveDeck board, data port (interface 02): stable name /dev/hivedeck, and access
+# for the logged-in user. The file number must stay below 73 for uaccess to work.
+SUBSYSTEM=="tty", ENV{ID_VENDOR_ID}=="239a", ENV{ID_MODEL_ID}=="80f4", ENV{ID_SERIAL_SHORT}=="50552078B89A909C", ENV{ID_USB_INTERFACE_NUM}=="02", SYMLINK+="hivedeck", TAG+="uaccess"
