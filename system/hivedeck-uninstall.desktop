@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall HiveDeck
+Comment=Remove HiveDeck from the board and this PC
+Icon=edit-delete
+Categories=Settings;
+Terminal=true
+Exec=/usr/bin/python3 "@APP@/install.py" --uninstall --pause

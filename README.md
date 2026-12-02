@@ -14,4 +14,10 @@ CircuitPython and the HiveDeck firmware on it. After that, just plug it in.
 
 Change fonts, colors, layout and players in **HiveDeck Settings** (application menu).
 
-Run the installer again to update. `./install.py --uninstall` removes it from the PC.
+Run the installer again to update.
+
+## Uninstall
+
+Start **Uninstall HiveDeck** from the application menu or this folder (or run
+`./install.py --uninstall`). It removes HiveDeck from the PC and, if you want, from the
+board, and asks before deleting your settings. Fedora packages stay installed.

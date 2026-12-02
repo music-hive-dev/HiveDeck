@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Uninstall HiveDeck
+Comment=Remove HiveDeck from the board and this PC
+Icon=edit-delete
+Terminal=true
+Exec=/usr/bin/python3 -c "import os,sys; d=os.path.dirname(os.path.abspath(sys.argv[1].removeprefix('file://'))); os.execv(sys.executable,[sys.executable,os.path.join(d,'install.py'),'--uninstall','--pause'])" %k

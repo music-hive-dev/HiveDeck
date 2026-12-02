@@ -3,7 +3,7 @@
 
 install.py              install or update everything
 install.py --board      update only the board
-install.py --uninstall  remove HiveDeck from the PC
+install.py --uninstall  remove HiveDeck from the board and the PC
 """
 import glob
 import hashlib
@@ -21,7 +21,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 APP = Path.home() / ".local/share/hivedeck"
-MENU = Path.home() / ".local/share/applications/hivedeck-settings.desktop"
+MENUS = [Path.home() / ".local/share/applications" / name
+         for name in ("hivedeck-settings.desktop", "hivedeck-uninstall.desktop")]
+CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hivedeck"
 UNIT = Path.home() / ".config/systemd/user/hivedeck.service"
 RULE = Path("/etc/udev/rules.d/70-hivedeck.rules")
 PACKAGES = [
@@ -91,25 +93,45 @@ def install_daemon():
         shutil.copy(file, APP)
     UNIT.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "system" / UNIT.name, UNIT)
-    MENU.parent.mkdir(parents=True, exist_ok=True)
-    entry = (HERE / "system" / MENU.name).read_text()
-    MENU.write_text(entry.replace("@APP@", str(APP)))
+    # For uninstalling without the project folder
+    shutil.copy(HERE / "install.py", APP)
+    shutil.copytree(HERE / "firmware", APP / "firmware", dirs_exist_ok=True)
+    for menu in MENUS:
+        menu.parent.mkdir(parents=True, exist_ok=True)
+        entry = (HERE / "system" / menu.name).read_text()
+        menu.write_text(entry.replace("@APP@", str(APP)))
     run("systemctl", "--user", "daemon-reload")
     run("systemctl", "--user", "enable", "hivedeck")
     run("systemctl", "--user", "restart", "hivedeck")
     print("Installed; it starts by itself when you log in.")
 
 
+def ask(question):
+    return input(f"{question} [y/N] ").strip().lower() == "y"
+
+
 def uninstall():
+    if not ask("Remove HiveDeck from this PC?"):
+        raise Problem("Nothing was changed.")
+    # The board first: reaching it may need the USB rule
+    if ask("Remove it from the board too? (The board must be plugged in.)"):
+        clean_board()
+    remove_config = CONFIG.exists() and ask("Delete your settings and presets?")
+
     step("Removing HiveDeck from this PC")
     run("systemctl", "--user", "disable", "--now", "hivedeck", check=False)
     UNIT.unlink(missing_ok=True)
-    MENU.unlink(missing_ok=True)
     run("systemctl", "--user", "daemon-reload")
-    shutil.rmtree(APP, ignore_errors=True)
     if RULE.exists():
+        print("Please enter your password in the window that opens.")
         as_root(f"rm -f {RULE}\nudevadm control --reload")
-    print("Done. The packages, your settings and the board were left alone.")
+    for menu in MENUS:
+        menu.unlink(missing_ok=True)
+    shutil.rmtree(APP, ignore_errors=True)
+    if remove_config:
+        shutil.rmtree(CONFIG, ignore_errors=True)
+    print("\nHiveDeck is removed. The Fedora packages were left installed, because")
+    print("other programs may use them.")
 
 
 # --- Board ---
@@ -254,6 +276,43 @@ def read_console(fd, seconds):
                 break
             output += chunk
     return output
+
+
+def remove_firmware(drive):
+    """Delete HiveDeck's files from the drive, and nothing else."""
+    source = HERE / "firmware"
+    for file in source.rglob("*"):
+        target = drive / file.relative_to(source)
+        if not file.is_file() or not target.is_file():
+            continue
+        data = target.read_bytes()
+        # Programs by name in the text (any version); libraries only if unchanged
+        ours = b"HiveDeck" in data if target.suffix == ".py" else data == file.read_bytes()
+        if ours:
+            target.unlink()
+            print("Deleted", target.relative_to(drive))
+    for folder in (drive / "lib/adafruit_display_text", drive / "lib"):
+        if folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
+
+
+def clean_board():
+    step("Removing HiveDeck from the board")
+    label, device = wait_for_board()
+    if label != "CIRCUITPY":
+        raise Problem("The board is in BOOTSEL mode. Plug it in without holding BOOTSEL.")
+    drive = mount(device)
+    boot_out = drive / "boot_out.txt"
+    if not boot_out.exists() or "Board ID:raspberry_pi_pico\n" not in boot_out.read_text():
+        raise Problem("This board is not a Raspberry Pi Pico.")
+    remove_firmware(drive)
+    unmount(device)
+    print("Restarting the board ...")
+    reset_board()
+    time.sleep(3)
+    wait_for(lambda: find_drive("CIRCUITPY") and not hivedeck_port(), 60,
+             "The board did not come back. Please replug it.")
+    print("The board is now a plain CircuitPython board.")
 
 
 def console(*lines):
