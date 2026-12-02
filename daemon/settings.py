@@ -371,6 +371,8 @@ class Window(QMainWindow):
         add("font", "Font", font, font.currentFontChanged)
         bold = QCheckBox("Bold")
         add("bold", "", bold, bold.toggled)
+        smooth = QCheckBox("Anti-aliasing (turn off for pixel fonts)")
+        add("smooth", "", smooth, smooth.toggled)
         align = QComboBox()
         align.addItems(config.CHOICES["align"])
         add("align", "Alignment", align, align.currentTextChanged)

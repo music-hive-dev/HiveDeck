@@ -34,6 +34,13 @@ def render(style, text, scroll):
     surface = cairo.ImageSurface(cairo.FORMAT_A8, limit, height)
     context = cairo.Context(surface)
     layout = PangoCairo.create_layout(context)
+    if not style["smooth"]:
+        # Pixel fonts: every pixel fully on or off, and shapes left as designed
+        options = cairo.FontOptions()
+        options.set_antialias(cairo.ANTIALIAS_NONE)
+        options.set_hint_style(cairo.HINT_STYLE_NONE)
+        options.set_hint_metrics(cairo.HINT_METRICS_ON)
+        PangoCairo.context_set_font_options(layout.get_context(), options)
     description = Pango.FontDescription()
     description.set_family(style["font"])
     description.set_weight(Pango.Weight.SEMIBOLD if style["bold"] else Pango.Weight.NORMAL)

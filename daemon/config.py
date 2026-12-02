@@ -13,7 +13,7 @@ WIDTH, HEIGHT = 284, 76
 
 def text(x, y, w, size, color, show=True, bold=False, align="left"):
     return {"show": show, "x": x, "y": y, "w": w, "font": "Open Sans", "size": size,
-            "bold": bold, "color": color, "align": align}
+            "bold": bold, "smooth": True, "color": color, "align": align}
 
 
 DEFAULT = {
