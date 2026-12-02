@@ -7,7 +7,6 @@ import urllib.request
 from gi.repository import GLib
 from PIL import Image, ImageOps
 
-SIZE = 76  # keep in step with firmware/code.py
 MAX_BYTES = 10_000_000
 TIMEOUT_SECONDS = 5
 MAX_TRIES = 3  # players sometimes announce a file before it is written
@@ -28,11 +27,11 @@ def read(url):
     return data
 
 
-def convert(data):
-    """Image file -> 76x76 pixels, RGB565, low byte first."""
+def convert(data, size):
+    """Image file -> size x size pixels, RGB565, low byte first."""
     with Image.open(io.BytesIO(data)) as image:
         image = ImageOps.exif_transpose(image).convert("RGBA")
-        image = ImageOps.fit(image, (SIZE, SIZE), Image.Resampling.LANCZOS)
+        image = ImageOps.fit(image, (size, size), Image.Resampling.LANCZOS)
     black = Image.new("RGBA", image.size, (0, 0, 0, 255))
     rgb = Image.alpha_composite(black, image).convert("RGB").tobytes()
     pixels = bytearray()
@@ -48,33 +47,36 @@ class Cover:
     def __init__(self, on_change):
         self.on_change = on_change
         self.url = None
+        self.size = 76
         self.pixels = None  # None: no cover
 
-    def set_url(self, url):
-        if url == self.url:
+    def set(self, url, size):
+        if (url, size) == (self.url, self.size):
             return
-        self.url = url
+        if size != self.size:
+            self.pixels = None  # wrong size for the board now
+        self.url, self.size = url, size
         if url:
             # The old cover stays until the new one is ready
-            self.load(url, 1)
+            self.load((url, size), 1)
         else:
             self.pixels = None
 
-    def load(self, url, attempt):
-        threading.Thread(target=self.work, args=(url, attempt), daemon=True).start()
+    def load(self, job, attempt):
+        threading.Thread(target=self.work, args=(job, attempt), daemon=True).start()
 
-    def work(self, url, attempt):
+    def work(self, job, attempt):
         try:
-            pixels, error = convert(read(url)), None
+            pixels, error = convert(read(job[0]), job[1]), None
         except Exception as problem:  # a bad cover must never stop the daemon
             pixels, error = None, problem
-        GLib.idle_add(self.done, url, attempt, pixels, error)
+        GLib.idle_add(self.done, job, attempt, pixels, error)
 
-    def done(self, url, attempt, pixels, error):
-        if url != self.url:
+    def done(self, job, attempt, pixels, error):
+        if job != (self.url, self.size):
             return False  # the track changed meanwhile
         if error and attempt < MAX_TRIES:
-            GLib.timeout_add_seconds(1, self.retry, url, attempt + 1)
+            GLib.timeout_add_seconds(1, self.retry, job, attempt + 1)
             return False
         if error:
             print(f"No cover: {error}", flush=True)
@@ -82,7 +84,7 @@ class Cover:
         self.on_change()
         return False
 
-    def retry(self, url, attempt):
-        if url == self.url:
-            self.load(url, attempt)
+    def retry(self, job, attempt):
+        if job == (self.url, self.size):
+            self.load(job, attempt)
         return False

@@ -6,7 +6,7 @@ PartOf=graphical-session.target
 
 [Service]
 # System Python, because the Playerctl bindings come from Fedora packages
-ExecStart=/usr/bin/python3 %h/PycharmProjects/HiveDeck/daemon/hivedeck.py
+ExecStart=/usr/bin/python3 %h/.local/share/hivedeck/hivedeck.py
 Restart=on-failure
 RestartSec=3
 

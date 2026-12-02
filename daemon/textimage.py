@@ -10,23 +10,34 @@ gi.require_version("Pango", "1.0")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo  # noqa: E402
 
-MAX_WIDTH = 1200  # keep in step with firmware/code.py
-
-# name: (font, size in pixels, image height, baseline from the top)
-STYLES = {
-    "title": ("Open Sans Semi-Bold", 20, 28, 21),
-    "artist": ("Open Sans", 15, 22, 16),
-}
+MAX_WIDTH = 1200  # keep these in step with firmware/code.py
+MAX_BYTES = 8400
 
 
-def render(name, text):
-    """Returns (width, height, pixels): 4 gray levels, 4 pixels per byte."""
-    font, size, height, baseline = STYLES[name]
-    surface = cairo.ImageSurface(cairo.FORMAT_A8, MAX_WIDTH, height)
+def text_height(size):
+    return round(size * 1.4)
+
+
+def source_width(height):
+    """Widest scrolling image of this height that the board has room for."""
+    return min(MAX_WIDTH, MAX_BYTES // height * 4)
+
+
+def render(style, text, scroll):
+    """Returns (width, height, pixels): 4 gray levels, 4 pixels per byte.
+
+    The image is at least as wide as the element, so alignment is included.
+    """
+    height = text_height(style["size"])
+    box = style["w"]
+    limit = max(box, source_width(height)) if scroll else box
+    surface = cairo.ImageSurface(cairo.FORMAT_A8, limit, height)
     context = cairo.Context(surface)
     layout = PangoCairo.create_layout(context)
-    description = Pango.FontDescription.from_string(font)
-    description.set_absolute_size(size * Pango.SCALE)
+    description = Pango.FontDescription()
+    description.set_family(style["font"])
+    description.set_weight(Pango.Weight.SEMIBOLD if style["bold"] else Pango.Weight.NORMAL)
+    description.set_absolute_size(style["size"] * Pango.SCALE)
     layout.set_font_description(description)
     # Same code point, different shapes: prefer the Japanese form of kanji
     layout.get_context().set_language(Pango.Language.from_string("ja"))
@@ -34,11 +45,15 @@ def render(name, text):
     layout.set_single_paragraph_mode(True)
     layout.set_text(text, -1)
     ink, logical = layout.get_pixel_extents()
-    context.move_to(0, baseline - layout.get_baseline() / Pango.SCALE)
+    used = max(1, ink.x + ink.width, logical.x + logical.width)
+    space = max(0, box - used)
+    left = {"left": 0, "center": space // 2, "right": space}[style["align"]]
+    baseline = round(style["size"] * 1.05)
+    context.move_to(left, baseline - layout.get_baseline() / Pango.SCALE)
     PangoCairo.show_layout(context, layout)
     surface.flush()
 
-    width = min(MAX_WIDTH, max(1, ink.x + ink.width, logical.x + logical.width))
+    width = min(limit, max(box, used))
     stride = surface.get_stride()
     source = bytes(surface.get_data())
     pixels = bytearray()
@@ -49,3 +64,14 @@ def render(name, text):
             a, b, c, d = levels[x:x + 4]
             pixels.append(a << 6 | b << 4 | c << 2 | d)
     return width, height, bytes(pixels)
+
+
+def render_pause(style, visible):
+    """The pause symbol (two bars), or an empty image; same format as render()."""
+    width, height = style["w"], style["h"]
+    bar = max(1, round(width / 3))
+    levels = [3 if visible and (x < bar or x >= width - bar) else 0 for x in range(width)]
+    levels += [0] * (-width % 4)
+    row = bytes(levels[x] << 6 | levels[x + 1] << 4 | levels[x + 2] << 2 | levels[x + 3]
+                for x in range(0, len(levels), 4))
+    return width, height, row * height

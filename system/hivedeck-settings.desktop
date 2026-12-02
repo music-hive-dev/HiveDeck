@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=HiveDeck Settings
+Comment=Layout, fonts, colors and players of the HiveDeck
+Icon=preferences-desktop-multimedia
+Categories=Settings;Qt;
+Exec=/usr/bin/python3 "@APP@/settings.py"

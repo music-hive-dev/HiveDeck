@@ -11,16 +11,18 @@ import gi
 import serial
 
 gi.require_version("Playerctl", "2.0")
-from gi.repository import GLib, Playerctl  # noqa: E402
+from gi.repository import Gio, GLib, Playerctl  # noqa: E402
 
-from cover import SIZE, Cover  # noqa: E402
-from textimage import render  # noqa: E402
+import config  # noqa: E402
+from cover import Cover  # noqa: E402
+from textimage import render, render_pause, text_height  # noqa: E402
 
 # /dev/hivedeck comes from system/70-hivedeck.rules. The second entry works without
 # that rule; if02 is the board's data port (if00 is the console).
-PORT_PATTERNS = ("/dev/hivedeck", "/dev/serial/by-id/usb-Raspberry_Pi_Pico_*-if02")
+PORT_PATTERNS = ("/dev/hivedeck", "/dev/serial/by-id/usb-HiveDeck_HiveDeck_*-if02")
 RECONNECT_SECONDS = 2
-RESYNC_SECONDS = 2  # resend the position, in case the player jumped
+REFRESH_SECONDS = 1  # the time display counts in seconds
+SEEK_SECONDS = 3  # per step; the board repeats 4 times a second while held
 MAX_TEXT = 200  # characters per line of text
 
 
@@ -29,6 +31,7 @@ class Players:
 
     def __init__(self, on_change):
         self.on_change = on_change  # called when the board should be updated
+        self.filter = {"mode": "all", "names": []}
         self.manager = Playerctl.PlayerManager()
         self.manager.connect("name-appeared", lambda _m, name: self.add(name))
         self.manager.connect("player-vanished", lambda *_: self.on_change())
@@ -52,51 +55,115 @@ class Players:
     def on_playing(self, player, _status):
         self.manager.move_player_to_top(player)
 
+    def active(self):
+        """The player to show and control, or None."""
+        for player in self.manager.props.players:
+            listed = player.props.player_name in self.filter["names"]
+            if self.filter["mode"] == "all" or listed == (self.filter["mode"] == "only"):
+                return player
+        return None
+
     def track(self):
-        """The active player's state as a message for the board."""
-        idle = {"title": "", "artist": "", "status": "none", "pos": 0, "len": 0,
-                "art": None}
-        players = self.manager.props.players
-        if not players:
-            return idle
-        player = players[0]
+        """The active player's state."""
+        player = self.active()
+        if player is None:
+            return None
         try:
             length = player.print_metadata_prop("mpris:length")  # microseconds
-            message = {
+            track = {
                 "title": (player.get_title() or "Unknown title")[:MAX_TEXT],
                 "artist": (player.get_artist() or "")[:MAX_TEXT],
+                "album": (player.get_album() or "")[:MAX_TEXT],
+                "player": player.props.player_name,
                 "status": player.props.playback_status.value_nick.lower(),
                 "pos": 0,
                 "len": int(length or 0) / 1e6,
                 "art": player.print_metadata_prop("mpris:artUrl"),
             }
         except (GLib.Error, ValueError):
-            return idle
+            return None
         try:
-            message["pos"] = round(max(0, player.get_position()) / 1e6, 1)
+            track["pos"] = round(max(0, player.get_position()) / 1e6, 1)
         except GLib.Error:
             pass  # some players don't report a position
-        return message
+        return track
+
+    def seek(self, player, seconds):
+        if not player.props.can_seek:
+            return
+        length = int(player.print_metadata_prop("mpris:length") or 0) / 1e6
+        position = player.get_position() / 1e6
+        # Seeking past the end would skip to the next track: stop just before it
+        if seconds > 0 and length and position + seconds > length - 1:
+            return
+        player.seek(int(max(seconds, -position) * 1e6))
+        self.on_change()
 
     def command(self, cmd):
-        players = self.manager.props.players
-        if not players:
+        player = self.active()
+        if player is None:
             print(f"{cmd}: no player running", flush=True)
             return
-        player = players[0]
         actions = {
             "prev": player.previous,
             "playpause": player.play_pause,
             "next": player.next,
+            "rewind": lambda: self.seek(player, -SEEK_SECONDS),
+            "forward": lambda: self.seek(player, SEEK_SECONDS),
         }
         if cmd not in actions:
             print(f"Unknown command: {cmd!r}", flush=True)
             return
         try:
             actions[cmd]()
+            if cmd in ("rewind", "forward"):
+                return  # too many to log
             print(f"{cmd} -> {player.props.player_name}", flush=True)
         except GLib.Error as error:
             print(f"{cmd} failed: {error.message}", flush=True)
+
+
+def format_time(seconds):
+    seconds = int(seconds)
+    if seconds >= 3600:
+        return f"{seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+    return f"{seconds // 60}:{seconds % 60:02}"
+
+
+def texts(track):
+    """What each text element shows."""
+    return {
+        "title": track["title"],
+        "artist": track["artist"],
+        "album": track["album"],
+        "player": track["player"],
+        "pos": format_time(track["pos"]),
+        "len": format_time(track["len"]) if track["len"] else "",
+        "state": "" if track["status"] == "playing" else "paused",
+        "pause": track["status"] != "playing",  # a symbol, so on or off
+    }
+
+
+def make_layout(settings):
+    """The settings as a layout message for the board."""
+    items = []
+    for name, item in settings["elements"].items():
+        if not item["show"]:
+            continue
+        entry = {"id": name, "x": item["x"], "y": item["y"], "w": item["w"]}
+        if name == "cover":
+            entry.update(type="cover", h=item["w"])
+        elif name == "bar":
+            entry.update(type="bar", h=item["h"], color=int(item["color"][1:], 16),
+                         back=int(item["back"][1:], 16))
+        else:
+            entry.update(type="text", h=item["h"] if "h" in item else text_height(item["size"]),
+                         color=int(item["color"][1:], 16),
+                         scroll=name in config.SCROLLING)
+        items.append(entry)
+    return {"bg": int(settings["background"][1:], 16),
+            "brightness": settings["brightness"] / 100,
+            "speed": settings["scroll_speed"], "items": items}
 
 
 class Board:
@@ -115,6 +182,7 @@ class Board:
 
     def forget(self):
         """The board has lost its images: send them again next time."""
+        self.sent_layout = None
         self.sent_text = {}
         self.sent_cover = None
 
@@ -124,7 +192,7 @@ class Board:
                 try:
                     # exclusive: a second daemon must not read the same buttons
                     self.port = serial.Serial(
-                        path, timeout=0, write_timeout=1, exclusive=True
+                        path, timeout=0, write_timeout=4, exclusive=True
                     )
                 except (OSError, serial.SerialException) as error:
                     if str(error) != self.last_error:  # don't repeat every 2 s
@@ -156,27 +224,45 @@ class Board:
             return
         try:
             self.port.write(data)
-        except (OSError, serial.SerialException):
+        except (OSError, serial.SerialException) as error:
+            print(f"Sending failed: {error}", flush=True)
             self.disconnect()
+
+    def send_line(self, message):
+        self.write((json.dumps(message, separators=(",", ":")) + "\n").encode())
 
     def send_image(self, name, width, height, pixels):
         """A JSON line, followed by exactly "len" raw bytes."""
         header = {"img": name, "w": width, "h": height, "len": len(pixels)}
         self.write((json.dumps(header) + "\n").encode() + pixels)
 
-    def send_track(self, track, cover):
-        """Send the images that changed, then the state."""
-        if track["status"] != "none":
-            for name in ("title", "artist"):
-                if self.sent_text.get(name) != track[name]:
-                    self.send_image(name, *render(name, track[name]))
-                    self.sent_text[name] = track[name]
-            if cover and self.sent_cover != cover:
-                self.send_image("cover", SIZE, SIZE, cover)
-                self.sent_cover = cover
-        state = {key: track[key] for key in ("status", "pos", "len")}
-        state["cover"] = cover is not None  # show the cover or the gray square
-        self.write((json.dumps(state) + "\n").encode())
+    def update(self, settings, track, cover):
+        """Send what changed: the layout, images, and always the state."""
+        if self.port is None:
+            return
+        # Compare the settings, as fonts are not part of the layout message
+        if self.sent_layout != settings:
+            self.forget()
+            self.send_line({"layout": make_layout(settings)})
+            self.sent_layout = settings
+        if track is None:
+            self.send_line({"status": "none"})
+            return
+        elements = settings["elements"]
+        for name, text in texts(track).items():
+            if elements[name]["show"] and self.sent_text.get(name) != text:
+                if name == "pause":
+                    picture = render_pause(elements[name], text)
+                else:
+                    picture = render(elements[name], text, name in config.SCROLLING)
+                self.send_image(name, *picture)
+                self.sent_text[name] = text
+        if elements["cover"]["show"] and cover and self.sent_cover != cover:
+            size = elements["cover"]["w"]
+            self.send_image("cover", size, size, cover)
+            self.sent_cover = cover
+        self.send_line({"status": track["status"], "pos": track["pos"],
+                        "len": track["len"], "cover": cover is not None})
 
     def on_readable(self, _fd, condition):
         try:
@@ -202,24 +288,26 @@ class Board:
 
 
 def main():
+    settings = config.load()
     pending = False
 
     def update():
-        """Send the current track soon; several signals become one message."""
+        """Update the board soon; several signals become one update."""
         nonlocal pending
         if not pending:
             pending = True
-            GLib.timeout_add(50, send_track)
+            GLib.timeout_add(50, send)
 
-    def send_track():
+    def send():
         nonlocal pending
         pending = False
         track = players.track()
-        cover.set_url(track["art"])
-        board.send_track(track, cover.pixels)
+        if track:
+            cover.set(track["art"], settings["elements"]["cover"]["w"])
+        board.update(settings, track, cover.pixels)
         return False  # run once
 
-    def resync():
+    def refresh():
         update()
         return True  # keep the timer running
 
@@ -229,11 +317,28 @@ def main():
             update()
         elif "cmd" in message:
             players.command(message["cmd"])
+        elif "error" in message:
+            print(f"Board: {message['error']}", flush=True)
+
+    def on_config(*_):
+        nonlocal settings
+        new = config.load()
+        if new != settings:
+            settings = new
+            players.filter = settings["players"]
+            update()
 
     cover = Cover(on_change=update)
     players = Players(on_change=update)
+    players.filter = settings["players"]
     board = Board(on_message, on_connect=update)
-    GLib.timeout_add_seconds(RESYNC_SECONDS, resync)
+    # The settings app saves a new file; watch the folder to notice it
+    config.PATH.parent.mkdir(parents=True, exist_ok=True)
+    monitor = Gio.File.new_for_path(str(config.PATH.parent)).monitor_directory(
+        Gio.FileMonitorFlags.WATCH_MOVES, None
+    )
+    monitor.connect("changed", on_config)
+    GLib.timeout_add_seconds(REFRESH_SECONDS, refresh)
     try:
         GLib.MainLoop().run()
     except KeyboardInterrupt:

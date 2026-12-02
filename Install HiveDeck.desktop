@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install HiveDeck
+Comment=Set up HiveDeck on this PC and on the board
+Icon=media-playback-start
+Terminal=true
+Exec=/usr/bin/python3 -c "import os,sys; d=os.path.dirname(os.path.abspath(sys.argv[1].removeprefix('file://'))); os.execv(sys.executable,[sys.executable,os.path.join(d,'install.py'),'--pause'])" %k
