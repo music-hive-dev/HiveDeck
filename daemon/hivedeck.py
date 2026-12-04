@@ -117,12 +117,14 @@ class Players:
             target = max(0, (math.ceil(steps - 1e-6) - 1) * size)
         player.set_volume(round(target, 4))
         print(f"volume {round(target * 100)}% -> {player.props.player_name}", flush=True)
+        return target
 
     def command(self, cmd, message=None):
+        """Run a button command. Returns the new volume (0..1) for "volume"."""
         player = self.active()
         if player is None:
             print(f"{cmd}: no player running", flush=True)
-            return
+            return None
         actions = {
             "prev": player.previous,
             "playpause": player.play_pause,
@@ -133,14 +135,15 @@ class Players:
         }
         if cmd not in actions:
             print(f"Unknown command: {cmd!r}", flush=True)
-            return
+            return None
         try:
-            actions[cmd]()
-            if cmd in ("rewind", "forward", "volume"):
-                return  # too many to log (volume logs itself)
-            print(f"{cmd} -> {player.props.player_name}", flush=True)
+            result = actions[cmd]()
+            if cmd not in ("rewind", "forward", "volume"):  # too many to log
+                print(f"{cmd} -> {player.props.player_name}", flush=True)
+            return result
         except GLib.Error as error:
             print(f"{cmd} failed: {error.message}", flush=True)
+            return None
 
 
 def format_time(seconds, length=0):
@@ -177,6 +180,10 @@ def make_layout(settings):
         entry = {"id": name, "x": item["x"], "y": item["y"], "w": item["w"]}
         if name == "cover":
             entry.update(type="cover", h=item["w"])
+        elif name == "volume":
+            entry.update(type="volume", h=item["h"], th=text_height(item["size"]),
+                         color=int(item["color"][1:], 16), back=int(item["back"][1:], 16),
+                         box=int(item["box"][1:], 16), ms=item["ms"])
         elif name == "bar":
             entry.update(type="bar", h=item["h"], color=int(item["color"][1:], 16),
                          back=int(item["back"][1:], 16))
@@ -278,7 +285,8 @@ class Board:
                 if name == "pause":
                     picture = render_pause(elements[name], text)
                 else:
-                    picture = render(elements[name], text, name in config.SCROLLING)
+                    picture = render(elements[name], text, name in config.SCROLLING,
+                                     settings["cjk_font"])
                 self.send_image(name, *picture)
                 self.sent_text[name] = text
         if elements["cover"]["show"] and cover and self.sent_cover != cover:
@@ -287,6 +295,15 @@ class Board:
             self.sent_cover = cover
         self.send_line({"status": track["status"], "pos": track["pos"],
                         "len": track["len"], "cover": cover is not None})
+
+    def show_volume(self, settings, percent):
+        """Show the volume on the board: the text as an image, then the box."""
+        item = settings["elements"]["volume"]
+        if self.port is None or not item["show"]:
+            return
+        self.send_image("volume", *render(config.volume_style(item), f"{percent}%", False,
+                                               settings["cjk_font"]))
+        self.send_line({"volume": percent})
 
     def on_readable(self, _fd, condition):
         try:
@@ -340,7 +357,9 @@ def main():
             board.forget()
             update()
         elif "cmd" in message:
-            players.command(message["cmd"], message)
+            volume = players.command(message["cmd"], message)
+            if message["cmd"] == "volume" and volume is not None:
+                board.show_volume(settings, round(volume * 100))
         elif "error" in message:
             print(f"Board: {message['error']}", flush=True)
 

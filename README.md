@@ -92,7 +92,9 @@ matching packages yourself; the rest is plain Python.
 ### Settings
 
 Open **HiveDeck Settings** from the application menu to move, resize, show or hide
-every element, and to change fonts, colors, brightness and scroll speed. It can also
+every element, and to change fonts, colors, brightness and scroll speed. The **CJK
+font** on the Screen tab is used for characters the element's own font lacks; HiveDeck
+installs Pretendard JP for that. It can also
 follow only some players, or ignore some. Every change is saved and shown at once.
 Settings are stored in `~/.config/hivedeck/`.
 
@@ -142,3 +144,7 @@ version 3 of the License, or (at your option) any later version. See [LICENSE](L
 
 The Adafruit libraries in `firmware/lib` are MIT-licensed; see
 [`firmware/lib/README.md`](firmware/lib/README.md).
+
+The Pretendard JP fonts in `fonts/` (used for Japanese and Korean text) are by Kil
+Hyung-jin and licensed under the SIL Open Font License 1.1; see
+[`fonts/PretendardJP.LICENSE.txt`](fonts/PretendardJP.LICENSE.txt).

@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QImage, QLinearGradient, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QImage, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QColorDialog, QComboBox, QFontComboBox, QFormLayout,
     QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem,
@@ -21,10 +21,10 @@ HANDLE = 10  # size of the resize handle in window pixels
 NAMES = {"cover": "Cover art", "bar": "Progress bar", "title": "Title",
          "artist": "Artist", "album": "Album", "pos": "Elapsed time",
          "state": "Paused text", "len": "Track length", "player": "Player name",
-         "pause": "Pause symbol"}
+         "pause": "Pause symbol", "volume": "Volume"}
 SAMPLE = {"title": "夜に駆ける – A long sample title that scrolls", "artist": "YOASOBI · 아이유",
           "album": "Sample album", "pos": "1:23", "state": "paused", "len": "4:56",
-          "player": "musichive"}
+          "player": "musichive", "volume": "45%"}
 
 
 class Preview(QWidget):
@@ -72,12 +72,19 @@ class Preview(QWidget):
     def text_image(self, name):
         item = self.item(name)
         back = QColor(self.settings["background"])
-        key = (name, *(v for k, v in item.items() if k not in ("show", "x", "y")), back.name())
+        if name == "volume":
+            item = config.volume_style(item)
+            back = QColor(item["box"])
+        cjk = self.settings["cjk_font"]
+        key = (name, *(v for k, v in item.items() if k not in ("show", "x", "y")), back.name(),
+               cjk)
         if key not in self.cache:
             if name == "pause":
                 width, height, pixels = render_pause(item, True)
+            elif name == "volume":
+                width, height, pixels = render(item, SAMPLE[name], False, cjk)
             else:
-                width, height, pixels = render(item, SAMPLE[name], name in config.SCROLLING)
+                width, height, pixels = render(item, SAMPLE[name], name in config.SCROLLING, cjk)
             width, row = min(width, item["w"]), (width + 3) // 4
             color = QColor(item["color"])
             image = QImage(width, height, QImage.Format.Format_ARGB32)
@@ -99,9 +106,8 @@ class Preview(QWidget):
     def paintEvent(self, _event):
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(self.settings["background"]))
-        for name, item in self.settings["elements"].items():
-            if not item["show"]:
-                continue
+        for name in self.visible():
+            item = self.item(name)
             r = self.zoomed(name)
             if name == "cover":
                 gradient = QLinearGradient(r.topLeft(), r.bottomRight())
@@ -110,6 +116,8 @@ class Preview(QWidget):
                 painter.fillRect(r, gradient)
                 painter.setPen(Qt.GlobalColor.white)
                 painter.drawText(r, Qt.AlignmentFlag.AlignCenter, "Cover")
+            elif name == "volume":
+                self.paint_volume(painter, item, r)
             elif name == "bar":
                 painter.fillRect(r, QColor(item["back"]))
                 painter.fillRect(QRect(r.x(), r.y(), r.width() // 3, r.height()),
@@ -121,6 +129,35 @@ class Preview(QWidget):
             painter.drawRect(self.zoomed(self.current).adjusted(0, 0, -1, -1))
             painter.fillRect(self.handle(self.current), QColor("#3daee9"))
 
+    def visible(self):
+        """Elements to draw, bottom first. The volume only pops up on the board,
+        so it is drawn (and can be grabbed) only while it is selected."""
+        return [name for name, item in self.settings["elements"].items()
+                if item["show"] and (name != "volume" or self.current == "volume")]
+
+    def paint_volume(self, painter, item, r):
+        """Like Volume in firmware/code.py: border, text, and a bar if there is room."""
+        text = self.text_image("volume")
+        height = max(item["h"], text.height() + 2)
+        r.setHeight(height * ZOOM)
+        painter.fillRect(r, QColor(item["back"]))
+        painter.fillRect(r.adjusted(ZOOM, ZOOM, -ZOOM, -ZOOM), QColor(item["box"]))
+        pad, bar_h = 4, 4
+        bar = height >= text.height() + bar_h + 2 * pad
+        bar_y = height - pad - bar_h
+        room = bar_y if bar else height
+        top = max(1, (room - text.height()) // 2)
+        painter.drawImage(QRect(r.x() + 2 * ZOOM, r.y() + top * ZOOM,
+                                text.width() * ZOOM, text.height() * ZOOM), text)
+        if bar:
+            x = pad + 2
+            width = item["w"] - 2 * x
+            y = r.y() + bar_y * ZOOM
+            painter.fillRect(QRect(r.x() + x * ZOOM, y, width * ZOOM, bar_h * ZOOM),
+                             QColor(item["back"]))
+            painter.fillRect(QRect(r.x() + x * ZOOM, y, width * 45 // 100 * ZOOM, bar_h * ZOOM),
+                             QColor(item["color"]))
+
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
             return
@@ -129,7 +166,7 @@ class Preview(QWidget):
             self.drag = ("resize", pos, dict(self.item()))
             return
         # Topmost first, but keep the selected one if it is under the mouse
-        names = [n for n, i in reversed(self.settings["elements"].items()) if i["show"]]
+        names = list(reversed(self.visible()))
         if self.current in names:
             names.insert(0, self.current)
         for name in names:
@@ -162,8 +199,7 @@ class Preview(QWidget):
     def mouseDoubleClickEvent(self, event):
         """Select what lies underneath."""
         pos = event.position().toPoint()
-        names = [n for n, i in self.settings["elements"].items()
-                 if i["show"] and self.zoomed(n).contains(pos)]
+        names = [n for n in self.visible() if self.zoomed(n).contains(pos)]
         if names:
             index = names.index(self.current) if self.current in names else 0
             self.select(names[index - 1])
@@ -252,6 +288,7 @@ class Window(QMainWindow):
         box.addWidget(tabs, 1)
         box.addLayout(bottom)
         self.setCentralWidget(body)
+        self.styles = config.load_styles()
         self.fill()
         self.fill_presets()
 
@@ -260,6 +297,7 @@ class Window(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(QLabel("Preset"))
         self.preset_box = QComboBox()
+        self.preset_box.currentIndexChanged.connect(self.update_preset_buttons)
         row.addWidget(self.preset_box, 1)
         self.preset_buttons = []
         for label, action in (("Load", self.load_preset), ("Delete", self.delete_preset),
@@ -286,34 +324,60 @@ class Window(QMainWindow):
         self.fill_presets(select)
 
     def fill_presets(self, select=None):
+        """Your presets, then the built-in ones. Each entry's data: (built in?, name)."""
         presets = self.read_presets() or {}
         select = select or self.preset_box.currentText()
+        self.preset_box.blockSignals(True)
         self.preset_box.clear()
-        self.preset_box.addItems(sorted(presets, key=str.casefold))
+        for name in sorted(presets, key=str.casefold):
+            self.preset_box.addItem(name, (False, name))
+        for name in sorted(self.styles, key=str.casefold):
+            self.preset_box.addItem(f"{name} (built-in)", (True, name))
         self.preset_box.setCurrentIndex(max(0, self.preset_box.findText(select)))
-        for button in self.preset_buttons[:2]:  # Load and Delete need a preset
-            button.setEnabled(bool(presets))
+        self.preset_box.blockSignals(False)
+        self.update_preset_buttons()
+
+    def update_preset_buttons(self):
+        entry = self.preset_box.currentData()
+        load, delete = self.preset_buttons[:2]
+        load.setEnabled(entry is not None)
+        delete.setEnabled(entry is not None and not entry[0])  # built-in ones stay
+
+    def style(self, name):
+        """A built-in preset, keeping your own choice of players."""
+        settings = copy.deepcopy(self.styles[name])
+        settings["players"] = copy.deepcopy(self.settings["players"])
+        return settings
 
     def ask(self, question):
         answer = QMessageBox.question(self, "HiveDeck", question)
         return answer == QMessageBox.StandardButton.Yes
 
     def load_preset(self):
-        name = self.preset_box.currentText()
+        entry = self.preset_box.currentData()
         presets = self.read_presets()
-        if not presets or name not in presets:
+        if entry is None or presets is None:
+            return
+        built_in, name = entry
+        if built_in:
+            chosen = self.style(name)
+        elif name in presets:
+            chosen = presets[name]
+        else:
             return
         # Don't silently throw away settings that aren't saved anywhere
-        unsaved = self.settings not in [*presets.values(), config.clean({})]
+        styles = [self.style(n) for n in self.styles]
+        unsaved = self.settings not in [*presets.values(), *styles, config.clean({})]
         if unsaved and not self.ask(
                 f"Load “{name}”? Your current settings aren't saved as a preset "
                 "and will be lost."):
             return
-        self.use(presets[name])
+        self.use(chosen)
 
     def save_preset(self):
+        entry = self.preset_box.currentData()
         name, ok = QInputDialog.getText(self, "Save preset", "Name:",
-                                        text=self.preset_box.currentText())
+                                        text=entry[1] if entry else "")
         name = name.strip()
         presets = self.read_presets()
         if not ok or not name or presets is None:
@@ -324,7 +388,10 @@ class Window(QMainWindow):
         self.write_presets(presets, name)
 
     def delete_preset(self):
-        name = self.preset_box.currentText()
+        entry = self.preset_box.currentData()
+        if entry is None or entry[0]:
+            return  # built-in presets can't be deleted
+        name = entry[1]
         presets = self.read_presets()
         if presets and name in presets and self.ask(f"Delete the preset “{name}”?"):
             del presets[name]
@@ -380,6 +447,11 @@ class Window(QMainWindow):
         add("color", "Color", color, color.picked)
         back = ColorButton()
         add("back", "Empty part", back, back.picked)
+        box_color = ColorButton()
+        add("box", "Box", box_color, box_color.picked)
+        shown = QSpinBox(suffix=" ms", singleStep=100)
+        shown.setRange(*config.LIMITS["ms"])
+        add("ms", "Shown for", shown, shown.valueChanged)
         row.addWidget(group, 2)
         return page
 
@@ -389,6 +461,14 @@ class Window(QMainWindow):
         self.background = ColorButton()
         self.background.picked.connect(lambda c: self.set_global("background", c))
         form.addRow("Background", self.background)
+        # Used for what the element's own font lacks, e.g. Japanese or Korean
+        self.cjk_font = QComboBox()
+        self.cjk_font.addItem("Automatic", "")
+        for family in QFontDatabase.families():
+            self.cjk_font.addItem(family, family)
+        self.cjk_font.currentIndexChanged.connect(
+            lambda _: self.set_global("cjk_font", self.cjk_font.currentData()))
+        form.addRow("CJK font", self.cjk_font)
         self.sliders = {}
         for key, label in (("brightness", "Brightness"), ("scroll_speed", "Scroll speed")):
             slider = QSlider(Qt.Orientation.Horizontal)
@@ -431,6 +511,10 @@ class Window(QMainWindow):
             show = self.settings["elements"][entry.data(Qt.ItemDataRole.UserRole)]["show"]
             entry.setCheckState(Qt.CheckState.Checked if show else Qt.CheckState.Unchecked)
         self.background.set_color(self.settings["background"])
+        cjk = self.settings["cjk_font"]
+        if cjk and self.cjk_font.findData(cjk) < 0:
+            self.cjk_font.addItem(f"{cjk} (not installed)", cjk)
+        self.cjk_font.setCurrentIndex(max(0, self.cjk_font.findData(cjk)))
         for key, slider in self.sliders.items():
             slider.setValue(self.settings[key])
         self.mode.setCurrentIndex(self.mode.findData(self.settings["players"]["mode"]))

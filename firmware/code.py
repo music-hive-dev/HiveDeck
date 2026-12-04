@@ -191,7 +191,72 @@ class Bar(Element):
             self.shown = filled
 
 
-TYPES = {"text": Text, "cover": Cover, "bar": Bar}
+class Volume(Element):
+    """A box with the volume as text (an image from the PC) and a bar under it.
+
+    Hidden until the volume changes, then shown for spec["ms"] milliseconds.
+    """
+
+    PAD = 4  # space around the bar
+    BAR_H = 4
+
+    def __init__(self, spec):
+        super().__init__(spec)
+        self.text_h = spec["th"]
+        self.box_h = max(self.h, self.text_h + 2)  # always room for the text
+        self.text = Text({"w": self.w - 4, "h": self.text_h})
+        self.palette = displayio.Palette(3)
+        self.bitmap = displayio.Bitmap(self.w, self.box_h, 3)
+        self.grid = displayio.Group()
+        self.grid.append(displayio.TileGrid(self.bitmap, pixel_shader=self.palette))
+        self.grid.append(self.text.grid)
+        self.grid.hidden = True
+        # The bar only if there is room for it under the text
+        self.bar = self.box_h >= self.text_h + self.BAR_H + 2 * self.PAD
+        self.bar_y = self.box_h - self.PAD - self.BAR_H
+        self.hide_ms = 0
+        self.ms = 1500
+
+    def fits(self, spec):
+        return super().fits(spec) and spec["th"] == self.text_h
+
+    def place(self, spec, bg):
+        super().place(spec, bg)
+        self.palette[0] = spec["box"]
+        self.palette[1] = spec["color"]  # text and the filled part of the bar
+        self.palette[2] = spec["back"]  # border and the empty part of the bar
+        room = self.bar_y if self.bar else self.box_h
+        self.text.place({"x": 2, "y": max(1, (room - self.text_h) // 2),
+                         "color": spec["color"]}, spec["box"])
+        self.ms = spec["ms"]
+
+    def size_of(self, width):
+        return self.text.size_of(width)
+
+    def set_image(self, width, pixels):
+        self.text.set_image(width, pixels)
+
+    def show(self, percent):
+        percent = max(0, min(100, int(percent)))
+        w, h = self.w, self.box_h
+        bitmaptools.fill_region(self.bitmap, 0, 0, w, h, 2)  # border
+        bitmaptools.fill_region(self.bitmap, 1, 1, w - 1, h - 1, 0)
+        if self.bar:
+            x, y = self.PAD + 2, self.bar_y
+            width = w - 2 * x
+            filled = width * percent // 100
+            bitmaptools.fill_region(self.bitmap, x, y, x + width, y + self.BAR_H, 2)
+            if filled:
+                bitmaptools.fill_region(self.bitmap, x, y, x + filled, y + self.BAR_H, 1)
+        self.grid.hidden = False
+        self.hide_ms = now_ms() + self.ms
+
+    def update(self, now):
+        if not self.grid.hidden and now >= self.hide_ms:
+            self.grid.hidden = True
+
+
+TYPES = {"text": Text, "cover": Cover, "bar": Bar, "volume": Volume}
 elements = {}
 scroll_step = 2
 track_group = displayio.Group()
@@ -358,6 +423,8 @@ def handle_line(line):
         show_layout(message["layout"])
     elif "status" in message:
         show_state(message)
+    elif "volume" in message and "volume" in elements:
+        elements["volume"].show(message["volume"])
 
 
 def receive():
@@ -449,8 +516,8 @@ while True:
     was_connected = connected
 
     receive()
+    now = now_ms()
     if status != "none":
-        now = now_ms()
         for element in elements.values():
             element.update(now)
     time.sleep(0.005)

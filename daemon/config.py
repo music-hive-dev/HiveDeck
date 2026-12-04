@@ -8,6 +8,7 @@ from pathlib import Path
 PATH = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
 PATH = PATH / "hivedeck" / "config.json"
 PRESETS = PATH.with_name("presets.json")
+STYLES = Path(__file__).with_name("styles.json")  # built-in presets, without players
 WIDTH, HEIGHT = 284, 76
 
 
@@ -20,6 +21,7 @@ DEFAULT = {
     "background": "#000000",
     "brightness": 100,  # percent
     "scroll_speed": 40,  # pixels per second
+    "cjk_font": "",  # for characters the element's font lacks; empty: Pango chooses
     "players": {"mode": "all", "names": []},  # mode: all, only, ignore
     # Drawn in this order, so later ones are on top
     "elements": {
@@ -34,12 +36,22 @@ DEFAULT = {
         "len": text(220, 59, 60, 11, "#909090", align="right"),
         "player": text(84, 59, 100, 11, "#909090", show=False),
         "pause": {"show": False, "x": 22, "y": 22, "w": 32, "h": 32, "color": "#ffffff"},
+        # Shown for "ms" milliseconds when the volume changes; keep it last, so on top
+        "volume": {"show": True, "x": 6, "y": 18, "w": 64, "h": 40, "font": "Open Sans",
+                   "size": 16, "bold": True, "smooth": True, "color": "#ffffff",
+                   "back": "#505050", "box": "#101010", "ms": 1500},
     },
 }
 SCROLLING = ("title", "artist", "album")  # the others are cut off if too long
 LIMITS = {"x": (0, WIDTH - 1), "y": (0, HEIGHT - 1), "h": (1, HEIGHT),
-          "size": (8, 48), "brightness": (5, 100), "scroll_speed": (10, 120)}
+          "size": (8, 48), "brightness": (5, 100), "scroll_speed": (10, 120),
+          "ms": (300, 5000)}
 CHOICES = {"align": ("left", "center", "right"), "mode": ("all", "only", "ignore")}
+
+
+def volume_style(item):
+    """How the volume text is drawn: centered, inside the box's border."""
+    return dict(item, w=item["w"] - 4, align="center")
 
 
 def valid(key, value, default):
@@ -80,6 +92,8 @@ def clean(loaded):
     for name, item in config["elements"].items():
         if name == "cover":
             item["w"] = max(16, min(76, item["w"]))
+        if name == "volume":
+            item["w"] = max(16, item["w"])
         item["w"] = max(4, min(item["w"], WIDTH - item["x"]))
         if "h" in item:
             item["h"] = max(1, min(item["h"], HEIGHT - item["y"]))
@@ -113,6 +127,15 @@ def load_presets():
     if not isinstance(presets, dict):
         raise ValueError("the presets file is damaged")
     return {name: clean(preset) for name, preset in presets.items()}
+
+
+def load_styles():
+    """The built-in presets by name; their "players" are the defaults."""
+    try:
+        styles = json.loads(STYLES.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {name: clean(style) for name, style in styles.items()} if isinstance(styles, dict) else {}
 
 
 def save_presets(presets):

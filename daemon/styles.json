@@ -1,0 +1,132 @@
+{
+  "MusicHive": {
+    "background": "#222023",
+    "brightness": 23,
+    "scroll_speed": 10,
+    "cjk_font": "Pretendard JP",
+    "elements": {
+      "cover": {
+        "show": true,
+        "x": 0,
+        "y": 0,
+        "w": 76
+      },
+      "bar": {
+        "show": true,
+        "x": 76,
+        "y": 72,
+        "w": 208,
+        "h": 4,
+        "color": "#6c53a6",
+        "back": "#303030"
+      },
+      "title": {
+        "show": true,
+        "x": 84,
+        "y": 1,
+        "w": 196,
+        "font": "Inter",
+        "size": 20,
+        "bold": true,
+        "smooth": true,
+        "color": "#ffffff",
+        "align": "center"
+      },
+      "artist": {
+        "show": true,
+        "x": 84,
+        "y": 27,
+        "w": 196,
+        "font": "Inter",
+        "size": 14,
+        "bold": false,
+        "smooth": true,
+        "color": "#b0b0b0",
+        "align": "center"
+      },
+      "album": {
+        "show": true,
+        "x": 84,
+        "y": 47,
+        "w": 196,
+        "font": "Inter",
+        "size": 11,
+        "bold": false,
+        "smooth": true,
+        "color": "#909090",
+        "align": "center"
+      },
+      "pos": {
+        "show": true,
+        "x": 77,
+        "y": 57,
+        "w": 60,
+        "font": "JetBrains Mono",
+        "size": 13,
+        "bold": false,
+        "smooth": true,
+        "color": "#909090",
+        "align": "left"
+      },
+      "state": {
+        "show": false,
+        "x": 151,
+        "y": 58,
+        "w": 60,
+        "font": "pypod_mono",
+        "size": 13,
+        "bold": false,
+        "smooth": true,
+        "color": "#909090",
+        "align": "center"
+      },
+      "len": {
+        "show": true,
+        "x": 223,
+        "y": 57,
+        "w": 60,
+        "font": "JetBrains Mono",
+        "size": 13,
+        "bold": false,
+        "smooth": true,
+        "color": "#909090",
+        "align": "right"
+      },
+      "player": {
+        "show": false,
+        "x": 10,
+        "y": 60,
+        "w": 100,
+        "font": "Open Sans",
+        "size": 11,
+        "bold": false,
+        "smooth": true,
+        "color": "#909090",
+        "align": "left"
+      },
+      "pause": {
+        "show": true,
+        "x": 22,
+        "y": 22,
+        "w": 32,
+        "h": 32,
+        "color": "#ffffff"
+      },
+      "volume": {
+        "show": true,
+        "x": 7,
+        "y": 18,
+        "w": 62,
+        "h": 37,
+        "font": "Inter",
+        "size": 18,
+        "bold": true,
+        "smooth": true,
+        "color": "#ffffff",
+        "back": "#505050",
+        "box": "#000000",
+        "ms": 1500
+      }
+    }
+  }
+}

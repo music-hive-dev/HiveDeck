@@ -25,11 +25,13 @@ MENUS = [Path.home() / ".local/share/applications" / name
          for name in ("hivedeck-settings.desktop", "hivedeck-uninstall.desktop")]
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "hivedeck"
 UNIT = Path.home() / ".config/systemd/user/hivedeck.service"
+FONTS = Path.home() / ".local/share/fonts/hivedeck"  # from fonts/: Pretendard JP for CJK
 RULE = Path("/etc/udev/rules.d/70-hivedeck.rules")
 PACKAGES = [
     "playerctl", "python3-gobject", "python3-cairo", "python3-pillow",
     "python3-pyserial", "pango", "open-sans-fonts", "google-noto-sans-cjk-vf-fonts",
     "python3-pyside6",
+    "rsms-inter-fonts", "jetbrains-mono-fonts",  # used by the built-in MusicHive style
 ]
 # The bundled libraries in firmware/lib only work with CircuitPython 10
 CIRCUITPYTHON = "10."
@@ -89,8 +91,11 @@ def install_system():
 def install_daemon():
     step("Background service")
     APP.mkdir(parents=True, exist_ok=True)
-    for file in (HERE / "daemon").glob("*.py"):
-        shutil.copy(file, APP)
+    for pattern in ("*.py", "*.json"):  # code and the built-in styles
+        for file in (HERE / "daemon").glob(pattern):
+            shutil.copy(file, APP)
+    shutil.copytree(HERE / "fonts", FONTS, dirs_exist_ok=True)
+    run("fc-cache", str(FONTS), check=False)
     UNIT.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "system" / UNIT.name, UNIT)
     # For uninstalling without the project folder
@@ -128,6 +133,9 @@ def uninstall():
     for menu in MENUS:
         menu.unlink(missing_ok=True)
     shutil.rmtree(APP, ignore_errors=True)
+    if FONTS.exists():
+        shutil.rmtree(FONTS, ignore_errors=True)
+        run("fc-cache", "-f", check=False)
     if remove_config:
         shutil.rmtree(CONFIG, ignore_errors=True)
     print("\nHiveDeck is removed. The Fedora packages were left installed, because")

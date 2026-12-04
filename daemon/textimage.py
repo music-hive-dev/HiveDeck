@@ -23,10 +23,12 @@ def source_width(height):
     return min(MAX_WIDTH, MAX_BYTES // height * 4)
 
 
-def render(style, text, scroll):
+def render(style, text, scroll, cjk=""):
     """Returns (width, height, pixels): 4 gray levels, 4 pixels per byte.
 
     The image is at least as wide as the element, so alignment is included.
+    cjk: a font for what style["font"] lacks (e.g. Japanese, Korean); empty lets
+    Pango choose.
     """
     height = text_height(style["size"])
     box = style["w"]
@@ -42,7 +44,8 @@ def render(style, text, scroll):
         options.set_hint_metrics(cairo.HINT_METRICS_ON)
         PangoCairo.context_set_font_options(layout.get_context(), options)
     description = Pango.FontDescription()
-    description.set_family(style["font"])
+    # A family list: Pango takes each character from the first font that has it
+    description.set_family(f"{style['font']},{cjk}" if cjk else style["font"])
     description.set_weight(Pango.Weight.SEMIBOLD if style["bold"] else Pango.Weight.NORMAL)
     description.set_absolute_size(style["size"] * Pango.SCALE)
     layout.set_font_description(description)
