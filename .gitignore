@@ -1,3 +1,12 @@
 __pycache__/
 *.pyc
 .venv/
+.idea/
+
+# Claude files
+CLAUDE.md
+.claude/
+
+# Case and circuit board are not part of this repo
+case/
+kicad/
