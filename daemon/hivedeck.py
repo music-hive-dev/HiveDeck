@@ -6,6 +6,7 @@ Uses the system Python, because the Playerctl bindings come from Fedora packages
 """
 import glob
 import json
+import math
 
 import gi
 import serial
@@ -99,7 +100,25 @@ class Players:
         player.seek(int(max(seconds, -position) * 1e6))
         self.on_change()
 
-    def command(self, cmd):
+    def change_volume(self, player, percent):
+        """Change the player's own volume (not the system's) by percent.
+
+        Lands on a multiple of the step, so 5% steps go 40, 45, 50...
+        """
+        if not percent:
+            return
+        size = abs(percent) / 100
+        volume = player.props.volume
+        steps = volume / size
+        if percent > 0:
+            target = (math.floor(steps + 1e-6) + 1) * size
+            target = min(target, max(volume, 1))  # don't push it past 100%
+        else:
+            target = max(0, (math.ceil(steps - 1e-6) - 1) * size)
+        player.set_volume(round(target, 4))
+        print(f"volume {round(target * 100)}% -> {player.props.player_name}", flush=True)
+
+    def command(self, cmd, message=None):
         player = self.active()
         if player is None:
             print(f"{cmd}: no player running", flush=True)
@@ -110,14 +129,15 @@ class Players:
             "next": player.next,
             "rewind": lambda: self.seek(player, -SEEK_SECONDS),
             "forward": lambda: self.seek(player, SEEK_SECONDS),
+            "volume": lambda: self.change_volume(player, int((message or {}).get("step", 0))),
         }
         if cmd not in actions:
             print(f"Unknown command: {cmd!r}", flush=True)
             return
         try:
             actions[cmd]()
-            if cmd in ("rewind", "forward"):
-                return  # too many to log
+            if cmd in ("rewind", "forward", "volume"):
+                return  # too many to log (volume logs itself)
             print(f"{cmd} -> {player.props.player_name}", flush=True)
         except GLib.Error as error:
             print(f"{cmd} failed: {error.message}", flush=True)
@@ -320,7 +340,7 @@ def main():
             board.forget()
             update()
         elif "cmd" in message:
-            players.command(message["cmd"])
+            players.command(message["cmd"], message)
         elif "error" in message:
             print(f"Board: {message['error']}", flush=True)
 

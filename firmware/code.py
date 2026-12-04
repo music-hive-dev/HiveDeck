@@ -271,11 +271,17 @@ def show_state(message):
 # --- Buttons (active low, internal pull-ups, debounced by keypad) ---
 COMMANDS = ("prev", "playpause", "next")
 HOLD_COMMANDS = {"prev": "rewind", "next": "forward"}  # sent again and again
+VOLUME_SIGN = {"prev": -1, "next": 1}  # with play/pause held: volume down/up
+VOLUME_TAP = 1  # percent per press
+VOLUME_HOLD = 5  # percent per repeat while held
 HOLD_MS = 500  # longer than this is a hold
 REPEAT_MS = 250
 held = None  # prev or next while it is down
 holding = False  # True once the press has become a hold
 hold_ms = 0  # when to send the next hold command
+volume_key = False  # True if the held key changes the volume
+playpause_down = False  # play/pause is held
+playpause_used = False  # ... and has changed the volume, so its release does nothing
 keys = keypad.Keys(
     (board.GP1, board.GP0, board.GP2), value_when_pressed=False, pull=True
 )
@@ -383,26 +389,48 @@ def send_command(cmd):
     print(cmd, "sent" if send({"cmd": cmd}) else "(PC not listening)")
 
 
+def send_volume(key, percent):
+    step = VOLUME_SIGN[key] * percent
+    print("volume", step, "sent" if send({"cmd": "volume", "step": step}) else "(PC not listening)")
+
+
 def check_buttons():
-    """Play/pause acts when pressed; prev and next when released or held."""
-    global held, holding, hold_ms
+    """Play/pause acts when released; prev and next when released or held.
+
+    While play/pause is held, prev and next change the volume instead: a press
+    changes it by VOLUME_TAP percent, holding repeats in VOLUME_HOLD steps.
+    """
+    global held, holding, hold_ms, volume_key, playpause_down, playpause_used
     event = keys.events.get()
     if event:
         cmd = COMMANDS[event.key_number]
-        if event.pressed and cmd in HOLD_COMMANDS:
+        if cmd == "playpause":
+            if event.pressed:
+                playpause_down = True
+                playpause_used = False
+            else:
+                playpause_down = False
+                if not playpause_used:  # else it was a volume combo
+                    send_command(cmd)
+        elif event.pressed:
             held = cmd
             holding = False
             hold_ms = now_ms() + HOLD_MS
-        elif event.pressed:
-            send_command(cmd)
+            volume_key = playpause_down
+            if volume_key:
+                playpause_used = True
+                send_volume(cmd, VOLUME_TAP)
         elif cmd == held:
-            if not holding:
+            if not holding and not volume_key:
                 send_command(cmd)
             held = None
     elif held and now_ms() >= hold_ms:
         holding = True
         hold_ms = now_ms() + REPEAT_MS
-        send_command(HOLD_COMMANDS[held])
+        if volume_key:
+            send_volume(held, VOLUME_HOLD)
+        else:
+            send_command(HOLD_COMMANDS[held])
 
 
 show_idle("Waiting for PC")
