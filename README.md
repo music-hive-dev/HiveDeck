@@ -4,7 +4,7 @@ A small USB desk controller for Linux. A bar-shaped screen shows the song that i
 playing, with cover art and a progress bar, and three buttons control playback.
 One USB-C cable carries both power and data.
 
-HiveDeck works with any player that supports MPRIS (Spotify, Firefox, Chrome, VLC,
+HiveDeck works with any player that supports MPRIS ([MusicHive](https://github.com/music-hive-dev/MusicHive) Spotify, Firefox, Chrome, VLC,
 Elisa, mpv, ...). It follows the player that started playing most recently. It was
 built for Fedora with KDE Plasma on Wayland, but needs no desktop-specific features.
 
